@@ -21,3 +21,18 @@ printf '*2\r\n$3\r\nGET\r\n$7\r\nmissing\r\n' | nc localhost 6379
 
 # send SET mykey hello and GET mykey
 printf '*3\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n*2\r\n$3\r\nGET\r\n$5\r\nmykey\r\n' | nc localhost 6379
+
+# SET mykey hello EX 1000 and GET mykey 
+printf '*5\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n$2\r\nEX\r\n$4\r\n1000\r\n' | nc localhost 6379
+
+# SET mykey hello PX and GET mykey
+printf '*4\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n$2\r\nPX\r\n' | nc localhost 6379
+
+# SET mykey hello PX abc; GET mykey
+printf '*5\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n$2\r\nPX\r\n$3\r\nabc\r\n' | nc localhost 6379
+
+# SET mykey hello PX !@#; GET mykey
+printf '*5\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n$2\r\nPX\r\n$3\r\n!@#\r\n' | nc localhost 6379
+
+# SET mykey hello PX 1000; GET mykey; sleeps for 2 seconds then GET again
+{ printf '*5\r\n$3\r\nSET\r\n$5\r\nmykey\r\n$5\r\nhello\r\n$2\r\nPX\r\n$4\r\n1000\r\n*2\r\n$3\r\nGET\r\n$5\r\nmykey\r\n'; sleep 2; printf '*2\r\n$3\r\nGET\r\n$5\r\nmykey\r\n'; } | nc localhost 6379

@@ -1,5 +1,7 @@
-import socket  # noqa: F401
+# import socket  # noqa: F401
 import asyncio
+import time
+from collections import deque
 
 # KEY-VALUE STORE
 store = {}
@@ -26,19 +28,43 @@ def echo (args: list[bytes]):
     return b"$" + str(len(message)).encode("ascii") + b"\r\n" + message + b"\r\n"
 
 def set(args: list[bytes]):
-    if len(args) != 2:
-        return b"-ERR SET: expected 2 arguments\r\n"
-    store[args[0]] = args[1]
+    if len(args) < 2:
+        return b"-ERR SET: expected at least 2 arguments\r\n"
+    k, v = args.popleft(), args.popleft()
+
+    expires_at = None
+
+    while args:
+        opt = args.popleft()
+        if opt == b'PX':
+            if not args:
+                return b"-ERR SET: missing value for PX"
+            expires_at = args.popleft()
+            if not expires_at.isdigit():
+                return b"-ERR SET: expected number for PX"
+            expires_at = time.monotonic() + int(expires_at)/1000
+        else:
+            return b"-ERR SET: unexpected argument " + opt 
+
+    store[k] = { 
+        "value": v,
+        "expires_at": expires_at  
+    }
     return b"+OK\r\n"
 
 def get(args: list[bytes]):
     if len(args) != 1:
         return b"-ERR GET: expected 1 argument\r\n"
-    value = store.get(args[0])
+    key = args[0]
+    value = store.get(key)
+
     if not value:
         return b"$-1\r\n"
+    if value["expires_at"] is not None and value["expires_at"] <= time.monotonic():
+        store.pop(key)
+        return b"$-1\r\n"
 
-    return b"$" + f"{len(value)}".encode() + b"\r\n" + value + b"\r\n"
+    return b"$" + f"{len(value["value"])}".encode() + b"\r\n" + value["value"] + b"\r\n"
     
 
 
@@ -69,7 +95,7 @@ async def parse(reader: asyncio.StreamReader):
         if not array_length.isdigit():
             raise ProtocolError("Did not see size in array header")
         # Parse each element in the array
-        message = []
+        message = deque([])
         for i in range(int(array_length)):
             message.append(await parse(reader))
 
@@ -102,12 +128,15 @@ async def handle_client(reader, writer):
             print("listening for message....")
             message = (await parse(reader))
 
-            command, args = message[0].decode('utf-8'), message[1:]
+            command = message.popleft().decode('utf-8').upper()
+            args = message
             print("Command: " + repr(command))
             print("Arguments: " + repr(args))
 
             if command in available_commands:
-                writer.write(available_commands[command](args))
+                reply = available_commands[command](args)
+                print("Replying: " + reply.decode('utf-8'))
+                writer.write(reply)
             else:
                 writer.write(b"-ERR Unidentified command\r\n")
             
